@@ -15,10 +15,12 @@ DUBINA_JEZGRA = 10
 
 def predobrada(image):
     red = image[:, :, 2]
-    filtered = cv2.medianBlur(red, 5)
+
+    filtered = cv2.GaussianBlur(
+        red, (0, 0), 2
+    )
 
     return filtered
-
 
 def binarizacija(filtered):
     _, mask = cv2.threshold(
@@ -42,6 +44,23 @@ def morfoloska_obrada(mask):
 
     return opened
 
+def izdvoji_granice(image, mask):
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+
+    detalji = cv2.GaussianBlur(
+        gray, (0, 0), 2
+    )
+
+    okolina = cv2.GaussianBlur(
+        detalji, (0, 0), 10
+    )
+
+    granice = detalji < 0.75 * okolina
+
+    rezultat = mask.copy()
+    rezultat[granice] = 0
+
+    return rezultat
 
 def razdvoji(region):
     okvir = cv2.copyMakeBorder(
@@ -171,13 +190,19 @@ def main():
         image = cv2.imread(str(path))
 
         if image is None:
-            raise ValueError(f"Greska pri ucitavanju slike {path.name}")
+            raise ValueError(
+                f"Greska pri ucitavanju slike {path.name}"
+            )
 
         filtered = predobrada(image)
+
         mask = binarizacija(filtered)
+
         opened = morfoloska_obrada(mask)
 
-        cestice = izdvoji_cestice(opened)
+        final_mask = izdvoji_granice(image, opened)
+
+        cestice = izdvoji_cestice(final_mask)
 
         csv_path = PREDICTIONS / f"{path.stem}.csv"
         sacuvaj_csv(cestice, csv_path)
@@ -187,10 +212,11 @@ def main():
         result_path = RESULTS / f"{path.stem}.png"
 
         if not cv2.imwrite(str(result_path), result):
-            raise OSError(f"Greska pri cuvanju slike {path.name}")
+            raise OSError(
+                f"Greska pri cuvanju slike {path.name}"
+            )
 
         print(f"{path.name} - Broj cestica: {len(cestice)}")
-
-
+        
 if __name__ == "__main__":
     main()
