@@ -1,4 +1,5 @@
 import cv2
+import numpy as np
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -35,20 +36,40 @@ def morfoloska_obrada(mask):
     return opened
 
 
-def prikazi_rezultat(mask, opened, naziv):
+def izdvoji_cestice(mask):
+    num_labels, labels, stats, centroids = (
+        cv2.connectedComponentsWithStats(
+            mask, connectivity=8
+        )
+    )
+
+    areas = stats[:, cv2.CC_STAT_AREA]
+
+    valid = areas >= 100
+    valid[0] = False
+
+    clean_mask = np.zeros_like(mask)
+    clean_mask[valid[labels]] = 255
+
+    broj_cestica = np.count_nonzero(valid)
+
+    return clean_mask, broj_cestica
+
+
+def prikazi_rezultat(opened, clean_mask, naziv):
     prije = cv2.resize(
-        mask, None, fx=0.25, fy=0.25,
+        opened, None, fx=0.25, fy=0.25,
         interpolation=cv2.INTER_NEAREST
     )
 
     poslije = cv2.resize(
-        opened, None, fx=0.25, fy=0.25,
+        clean_mask, None, fx=0.25, fy=0.25,
         interpolation=cv2.INTER_NEAREST
     )
 
     comparison = cv2.hconcat([prije, poslije])
 
-    cv2.imshow(f"{naziv} - Otsu | Opening", comparison)
+    cv2.imshow(f"{naziv} - Opening | Filtriranje", comparison)
     cv2.waitKey(0)
     cv2.destroyAllWindows()
 
@@ -66,13 +87,9 @@ for path in sorted(IMAGES.glob("*.jpg")):
 
     opened = morfoloska_obrada(mask)
 
-    prije = cv2.connectedComponents(mask)[0] - 1
-    poslije = cv2.connectedComponents(opened)[0] - 1
+    clean_mask, broj_cestica = izdvoji_cestice(opened)
 
-    print(f"{path.name} - Otsu prag: {threshold}")
-    print(f"Broj regiona prije otvaranja: {prije}")
-    print(f"Broj regiona poslije otvaranja: {poslije}")
-    print()
+    print(f"{path.name} - Broj kandidata: {broj_cestica}")
 
     if path.stem in ["V1", "V3", "V5"]:
-        prikazi_rezultat(mask, opened, path.stem)
+        prikazi_rezultat(opened, clean_mask, path.stem)
