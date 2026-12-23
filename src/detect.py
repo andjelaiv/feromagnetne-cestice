@@ -10,7 +10,7 @@ PREDICTIONS = ROOT / "predictions"
 RESULTS = ROOT / "results"
 
 MIN_AREA = 100
-DUBINA_JEZGRA = 10
+MAX_DUBINA = 12
 
 
 def predobrada(image):
@@ -52,7 +52,7 @@ def izdvoji_granice(image, mask):
     )
 
     okolina = cv2.GaussianBlur(
-        detalji, (0, 0), 10
+        detalji, (0, 0), 20
     )
 
     granice = detalji < 0.75 * okolina
@@ -72,7 +72,9 @@ def razdvoji(region):
         okvir, cv2.DIST_L2, 5
     )[1:-1, 1:-1]
 
-    jezgra = (udaljenost > DUBINA_JEZGRA).astype(np.uint8)
+    dubina = min(MAX_DUBINA, udaljenost.max() / 4)
+
+    jezgra = (udaljenost > dubina).astype(np.uint8)
 
     jezgra = cv2.morphologyEx(
         jezgra,
@@ -95,7 +97,7 @@ def razdvoji(region):
 
     for broj in range(1, int(oznake.max()) + 1):
         yield (oznake == broj).astype(np.uint8)
-
+        
 
 def izdvoji_cestice(mask):
     num_labels, labels, stats, _ = (
@@ -217,6 +219,6 @@ def main():
             )
 
         print(f"{path.name} - Broj cestica: {len(cestice)}")
-        
+
 if __name__ == "__main__":
     main()
