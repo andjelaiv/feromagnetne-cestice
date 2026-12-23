@@ -1,9 +1,13 @@
 import cv2
 import numpy as np
+import csv
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+
 IMAGES = ROOT / "images"
+PREDICTIONS = ROOT / "predictions"
+RESULTS = ROOT / "results"
 
 
 def predobrada(image):
@@ -14,14 +18,14 @@ def predobrada(image):
 
 
 def binarizacija(filtered):
-    threshold, mask = cv2.threshold(
+    _, mask = cv2.threshold(
         filtered,
         0,
         255,
         cv2.THRESH_BINARY + cv2.THRESH_OTSU
     )
 
-    return threshold, mask
+    return mask
 
 
 def morfoloska_obrada(mask):
@@ -43,53 +47,116 @@ def izdvoji_cestice(mask):
         )
     )
 
-    areas = stats[:, cv2.CC_STAT_AREA]
+    cestice = []
 
-    valid = areas >= 100
-    valid[0] = False
+    for i in range(1, num_labels):
+        x, y, w, h, area = stats[i]
 
-    clean_mask = np.zeros_like(mask)
-    clean_mask[valid[labels]] = 255
+        if area < 100:
+            continue
 
-    broj_cestica = np.count_nonzero(valid)
+        cx, cy = centroids[i]
 
-    return clean_mask, broj_cestica
+        region = labels[y:y+h, x:x+w]
+
+        component = (region == i).astype(np.uint8)
+
+        contours, _ = cv2.findContours(
+            component,
+            cv2.RETR_EXTERNAL,
+            cv2.CHAIN_APPROX_SIMPLE,
+            offset=(int(x), int(y))
+        )
+
+        if not contours:
+            continue
+
+        points = np.vstack(contours)
+
+        rect = cv2.minAreaRect(points)
+
+        _, (width, height), angle = rect
+
+        if width < height:
+            width, height = height, width
+            angle += 90
+
+        angle = angle % 180
+
+        if height <= 0:
+            continue
+
+        cestice.append((
+            round(float(cx), 2),
+            round(float(cy), 2),
+            int(area),
+            round(width, 2),
+            round(height, 2),
+            round(angle, 2) % 180
+        ))
+
+    return cestice
 
 
-def prikazi_rezultat(opened, clean_mask, naziv):
-    prije = cv2.resize(
-        opened, None, fx=0.25, fy=0.25,
-        interpolation=cv2.INTER_NEAREST
-    )
+def sacuvaj_csv(cestice, path):
+    with open(path, "w", newline="", encoding="utf-8") as file:
+        writer = csv.writer(file)
 
-    poslije = cv2.resize(
-        clean_mask, None, fx=0.25, fy=0.25,
-        interpolation=cv2.INTER_NEAREST
-    )
+        writer.writerow([
+            "centroid_x",
+            "centroid_y",
+            "area_px",
+            "major_axis_px",
+            "minor_axis_px",
+            "orientation_deg"
+        ])
 
-    comparison = cv2.hconcat([prije, poslije])
-
-    cv2.imshow(f"{naziv} - Opening | Filtriranje", comparison)
-    cv2.waitKey(0)
-    cv2.destroyAllWindows()
+        writer.writerows(cestice)
 
 
-for path in sorted(IMAGES.glob("*.jpg")):
-    image = cv2.imread(str(path))
+def iscrtaj_cestice(image, cestice):
+    result = image.copy()
 
-    if image is None:
-        print(f"Greska pri ucitavanju slike {path.name}")
-        continue
+    for cx, cy, area, major, minor, angle in cestice:
+        rect = ((cx, cy), (major, minor), angle)
 
-    filtered = predobrada(image)
+        box = cv2.boxPoints(rect)
+        box = np.round(box).astype(np.int32)
 
-    threshold, mask = binarizacija(filtered)
+        cv2.drawContours(
+            result, [box], 0, (0, 255, 0), 2
+        )
 
-    opened = morfoloska_obrada(mask)
+    return result
 
-    clean_mask, broj_cestica = izdvoji_cestice(opened)
 
-    print(f"{path.name} - Broj kandidata: {broj_cestica}")
+def main():
+    PREDICTIONS.mkdir(exist_ok=True)
+    RESULTS.mkdir(exist_ok=True)
 
-    if path.stem in ["V1", "V3", "V5"]:
-        prikazi_rezultat(opened, clean_mask, path.stem)
+    for path in sorted(IMAGES.glob("*.jpg")):
+        image = cv2.imread(str(path))
+
+        if image is None:
+            print(f"Greska pri ucitavanju slike {path.name}")
+            continue
+
+        filtered = predobrada(image)
+        mask = binarizacija(filtered)
+        opened = morfoloska_obrada(mask)
+
+        cestice = izdvoji_cestice(opened)
+
+        csv_path = PREDICTIONS / f"{path.stem}.csv"
+        sacuvaj_csv(cestice, csv_path)
+
+        result = iscrtaj_cestice(image, cestice)
+
+        result_path = RESULTS / f"{path.stem}.png"
+        cv2.imwrite(str(result_path), result)
+
+        print(f"{path.name} - Broj cestica: {len(cestice)}")
+
+
+if __name__ == "__main__":
+    main()
