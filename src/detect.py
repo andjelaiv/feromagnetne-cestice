@@ -23,20 +23,32 @@ def binarizacija(filtered):
     return threshold, mask
 
 
-def prikazi_rezultat(filtered, mask):
-    prije = cv2.resize(filtered, None, fx=0.25, fy=0.25)
+def morfoloska_obrada(mask):
+    kernel = cv2.getStructuringElement(
+        cv2.MORPH_ELLIPSE, (3, 3)
+    )
+
+    opened = cv2.morphologyEx(
+        mask, cv2.MORPH_OPEN, kernel
+    )
+
+    return opened
+
+
+def prikazi_rezultat(mask, opened, naziv):
+    prije = cv2.resize(
+        mask, None, fx=0.25, fy=0.25,
+        interpolation=cv2.INTER_NEAREST
+    )
 
     poslije = cv2.resize(
-        mask,
-        None,
-        fx=0.25,
-        fy=0.25,
+        opened, None, fx=0.25, fy=0.25,
         interpolation=cv2.INTER_NEAREST
     )
 
     comparison = cv2.hconcat([prije, poslije])
 
-    cv2.imshow("Median filter | Otsu binarizacija", comparison)
+    cv2.imshow(f"{naziv} - Otsu | Opening", comparison)
     cv2.waitKey(0)
     cv2.destroyAllWindows()
 
@@ -52,7 +64,15 @@ for path in sorted(IMAGES.glob("*.jpg")):
 
     threshold, mask = binarizacija(filtered)
 
+    opened = morfoloska_obrada(mask)
+
+    prije = cv2.connectedComponents(mask)[0] - 1
+    poslije = cv2.connectedComponents(opened)[0] - 1
+
     print(f"{path.name} - Otsu prag: {threshold}")
+    print(f"Broj regiona prije otvaranja: {prije}")
+    print(f"Broj regiona poslije otvaranja: {poslije}")
+    print()
 
     if path.stem in ["V1", "V3", "V5"]:
-        prikazi_rezultat(filtered, mask)
+        prikazi_rezultat(mask, opened, path.stem)
