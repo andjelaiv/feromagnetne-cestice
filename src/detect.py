@@ -9,6 +9,9 @@ IMAGES = ROOT / "images"
 PREDICTIONS = ROOT / "predictions"
 RESULTS = ROOT / "results"
 
+MIN_AREA = 100
+DUBINA_JEZGRA = 10
+
 
 def predobrada(image):
     red = image[:, :, 2]
@@ -40,8 +43,43 @@ def morfoloska_obrada(mask):
     return opened
 
 
+def razdvoji(region):
+    okvir = cv2.copyMakeBorder(
+        region, 1, 1, 1, 1,
+        cv2.BORDER_CONSTANT, value=0
+    )
+
+    udaljenost = cv2.distanceTransform(
+        okvir, cv2.DIST_L2, 5
+    )[1:-1, 1:-1]
+
+    jezgra = (udaljenost > DUBINA_JEZGRA).astype(np.uint8)
+
+    jezgra = cv2.morphologyEx(
+        jezgra,
+        cv2.MORPH_OPEN,
+        np.ones((3, 3), np.uint8)
+    )
+
+    if not jezgra.any():
+        yield region
+        return
+
+    _, oznake = cv2.distanceTransformWithLabels(
+        1 - jezgra,
+        cv2.DIST_L2,
+        5,
+        labelType=cv2.DIST_LABEL_CCOMP
+    )
+
+    oznake[region == 0] = 0
+
+    for broj in range(1, int(oznake.max()) + 1):
+        yield (oznake == broj).astype(np.uint8)
+
+
 def izdvoji_cestice(mask):
-    num_labels, labels, stats, centroids = (
+    num_labels, labels, stats, _ = (
         cv2.connectedComponentsWithStats(
             mask, connectivity=8
         )
@@ -52,48 +90,38 @@ def izdvoji_cestice(mask):
     for i in range(1, num_labels):
         x, y, w, h, area = stats[i]
 
-        if area < 100:
+        if area < MIN_AREA:
             continue
 
-        cx, cy = centroids[i]
+        region = (labels[y:y+h, x:x+w] == i).astype(np.uint8)
 
-        region = labels[y:y+h, x:x+w]
+        for dio in razdvoji(region):
+            povrsina = cv2.countNonZero(dio)
 
-        component = (region == i).astype(np.uint8)
+            if povrsina < MIN_AREA:
+                continue
 
-        contours, _ = cv2.findContours(
-            component,
-            cv2.RETR_EXTERNAL,
-            cv2.CHAIN_APPROX_SIMPLE,
-            offset=(int(x), int(y))
-        )
+            tacke = cv2.findNonZero(dio)
 
-        if not contours:
-            continue
+            (cx, cy), (width, height), angle = (
+                cv2.minAreaRect(tacke)
+            )
 
-        points = np.vstack(contours)
+            if width < height:
+                width, height = height, width
+                angle += 90
 
-        rect = cv2.minAreaRect(points)
+            if height <= 0:
+                continue
 
-        _, (width, height), angle = rect
-
-        if width < height:
-            width, height = height, width
-            angle += 90
-
-        angle = angle % 180
-
-        if height <= 0:
-            continue
-
-        cestice.append((
-            round(float(cx), 2),
-            round(float(cy), 2),
-            int(area),
-            round(width, 2),
-            round(height, 2),
-            round(angle, 2) % 180
-        ))
+            cestice.append((
+                round(cx + int(x), 2),
+                round(cy + int(y), 2),
+                povrsina,
+                round(width, 2),
+                round(height, 2),
+                round(angle, 2) % 180
+            ))
 
     return cestice
 
@@ -117,7 +145,7 @@ def sacuvaj_csv(cestice, path):
 def iscrtaj_cestice(image, cestice):
     result = image.copy()
 
-    for cx, cy, area, major, minor, angle in cestice:
+    for cx, cy, _, major, minor, angle in cestice:
         rect = ((cx, cy), (major, minor), angle)
 
         box = cv2.boxPoints(rect)
@@ -134,12 +162,16 @@ def main():
     PREDICTIONS.mkdir(exist_ok=True)
     RESULTS.mkdir(exist_ok=True)
 
-    for path in sorted(IMAGES.glob("*.jpg")):
+    slike = sorted(IMAGES.glob("*.jpg"))
+
+    if not slike:
+        raise FileNotFoundError("Nema JPG slika u folderu images.")
+
+    for path in slike:
         image = cv2.imread(str(path))
 
         if image is None:
-            print(f"Greska pri ucitavanju slike {path.name}")
-            continue
+            raise ValueError(f"Greska pri ucitavanju slike {path.name}")
 
         filtered = predobrada(image)
         mask = binarizacija(filtered)
@@ -153,7 +185,9 @@ def main():
         result = iscrtaj_cestice(image, cestice)
 
         result_path = RESULTS / f"{path.stem}.png"
-        cv2.imwrite(str(result_path), result)
+
+        if not cv2.imwrite(str(result_path), result):
+            raise OSError(f"Greska pri cuvanju slike {path.name}")
 
         print(f"{path.name} - Broj cestica: {len(cestice)}")
 
