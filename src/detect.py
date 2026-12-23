@@ -5,16 +5,21 @@ ROOT = Path(__file__).resolve().parent.parent
 IMAGES = ROOT / "images"
 
 
-def prikazi_kanale(image):
-    blue, green, red = cv2.split(image)
-    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+def predobrada(image):
+    red = image[:, :, 2]
 
-    cv2.imshow("Original", cv2.resize(image, None, fx=0.25, fy=0.25))
-    cv2.imshow("Crveni kanal", cv2.resize(red, None, fx=0.25, fy=0.25))
-    cv2.imshow("Zeleni kanal", cv2.resize(green, None, fx=0.25, fy=0.25))
-    cv2.imshow("Plavi kanal", cv2.resize(blue, None, fx=0.25, fy=0.25))
-    cv2.imshow("Grayscale", cv2.resize(gray, None, fx=0.25, fy=0.25))
+    filtered = cv2.medianBlur(red, 5)
 
+    return red, filtered
+
+
+def prikazi_rezultat(red, filtered):
+    prije = cv2.resize(red, None, fx=0.25, fy=0.25)
+    poslije = cv2.resize(filtered, None, fx=0.25, fy=0.25)
+
+    comparison = cv2.hconcat([prije, poslije])
+
+    cv2.imshow("Crveni kanal | Median filter", comparison)
     cv2.waitKey(0)
     cv2.destroyAllWindows()
 
@@ -26,9 +31,9 @@ for path in sorted(IMAGES.glob("*.jpg")):
         print(f"Greska pri ucitavanju slike {path.name}")
         continue
 
-    height, width = image.shape[:2]
+    red, filtered = predobrada(image)
 
-    print(f"{path.name}: {width} x {height}")
+    print(f"Obradjena slika: {path.name}")
 
     if path.stem == "V1":
-        prikazi_kanale(image)
+        prikazi_rezultat(red, filtered)
