@@ -15,9 +15,13 @@ MAX_DUBINA = 12
 
 def predobrada(image):
     red = image[:, :, 2]
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
 
-    filtered = cv2.GaussianBlur(
-        red, (0, 0), 2
+    red = cv2.GaussianBlur(red, (0, 0), 2)
+    gray = cv2.GaussianBlur(gray, (0, 0), 2)
+
+    filtered = cv2.addWeighted(
+        red, 0.9, gray, 0.1, 0
     )
 
     return filtered
@@ -55,7 +59,7 @@ def izdvoji_granice(image, mask):
         detalji, (0, 0), 20
     )
 
-    granice = detalji < 0.75 * okolina
+    granice = cv2.subtract(okolina, detalji) > 40
 
     rezultat = mask.copy()
     rezultat[granice] = 0
@@ -82,10 +86,21 @@ def razdvoji(region):
         np.ones((3, 3), np.uint8)
     )
 
+    # Uklanjanje malih jezgara
+    _, ozn, stats, _ = cv2.connectedComponentsWithStats(
+        jezgra
+    )
+
+    valid = stats[:, cv2.CC_STAT_AREA] >= MIN_AREA // 2
+    valid[0] = False
+
+    jezgra = valid[ozn].astype(np.uint8)
+
     if not jezgra.any():
         yield region
         return
 
+    # Dodjeljivanje piksela najblizem jezgru
     _, oznake = cv2.distanceTransformWithLabels(
         1 - jezgra,
         cv2.DIST_L2,
@@ -96,8 +111,21 @@ def razdvoji(region):
     oznake[region == 0] = 0
 
     for broj in range(1, int(oznake.max()) + 1):
-        yield (oznake == broj).astype(np.uint8)
-        
+        dio = (oznake == broj).astype(np.uint8)
+
+        # Zadrzavanje najvece povezane komponente
+        n, ozn, stats, _ = cv2.connectedComponentsWithStats(
+            dio
+        )
+
+        if n > 2:
+            najveci = 1 + np.argmax(
+                stats[1:, cv2.CC_STAT_AREA]
+            )
+
+            dio = (ozn == najveci).astype(np.uint8)
+
+        yield dio
 
 def izdvoji_cestice(mask):
     num_labels, labels, stats, _ = (
